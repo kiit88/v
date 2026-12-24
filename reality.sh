@@ -140,8 +140,8 @@ install() {
   install_deps
   import_old
   if [[ -s $NODES ]]; then
-    read -rp "重新安装会清空所有节点，确定？(y/N): " input
-    [[ $input == [yY] ]] || return 0
+    read -rp "重新安装会清空所有节点，确定？[Y/n]: " input
+    [[ -z $input || $input == [yY] ]] || return 0
   fi
 
   read -rp "你的域名（申请证书用；直接回车则不申请，借用别人网站伪装）: " DOMAIN
@@ -258,8 +258,8 @@ del_node() {
   port=$(awk -F'\t' -v n="$n" 'NR==n{print $1}' "$NODES")
   [[ -n $port ]] || die "没有这个序号"
   name=$(awk -F'\t' -v n="$n" 'NR==n{print $2}' "$NODES")
-  read -rp "确定删除「$name」？(y/N): " yes
-  [[ $yes == [yY] ]] || return 0
+  read -rp "确定删除「$name」？[Y/n]: " yes
+  [[ -z $yes || $yes == [yY] ]] || return 0
   tmp=$(mktemp --suffix=.json)
   jq --arg t "node-$port" 'del(.inbounds[] | select(.tag == $t))' "$CONF" > "$tmp"
   apply_conf "$tmp"
