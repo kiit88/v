@@ -285,13 +285,52 @@ update() {
 }
 
 uninstall() {
-  local yes
-  read -rp "确定卸载？(y/N): " yes
-  [[ $yes == [yY] ]] || return 0
-  run_installer remove --purge
-  rm -f "$NODES" "$STATE" "$OLDLINK" "$NGX"
-  systemctl reload nginx 2>/dev/null || true
-  echo "已卸载"
+  local yes port domain=""
+  echo "[警告] 此操作将彻底抹除本脚本创建的所有节点、Xray 核心及配置！"
+  read -rp "确定执行彻底卸载吗? [Y/n]: " yes || return 0
+  [[ -z $yes || $yes == [yY] ]] || return 0
+
+  echo "[信息] 停止所有服务..."
+  systemctl disable --now xray >/dev/null 2>&1 || true
+
+  if [[ -f $NODES ]]; then
+    while IFS=$'\t' read -r port _; do
+      if command -v ufw >/dev/null; then
+        ufw delete allow "$port/tcp" >/dev/null 2>&1 || true
+      fi
+      if command -v firewall-cmd >/dev/null; then
+        firewall-cmd -q --permanent --remove-port="$port/tcp" 2>/dev/null || true
+      fi
+    done < "$NODES"
+    if command -v firewall-cmd >/dev/null; then firewall-cmd -q --reload 2>/dev/null || true; fi
+  fi
+  if [[ -f $STATE ]] && grep -q '127.0.0.1' "$STATE"; then
+    domain=$(source "$STATE"; echo "$SNI")
+  fi
+
+  if command -v xray >/dev/null; then
+    run_installer remove --purge || echo "[警告] 官方卸载脚本执行失败，继续清理本地文件"
+  fi
+  rm -rf /usr/local/etc/xray /var/log/xray /usr/local/share/xray
+  rm -f "$NODES" "$STATE" "$OLDLINK" "$NGX" /etc/sysctl.d/99-bbr.conf
+  rm -rf "$CERT"
+  systemctl reload nginx >/dev/null 2>&1 || true
+
+  if [[ -n $domain && -x /root/.acme.sh/acme.sh ]]; then
+    read -rp "是否同时删除 $domain 的证书（重装需重新申请）？[y/N]: " yes || yes=n
+    if [[ $yes == [yY] ]]; then
+      /root/.acme.sh/acme.sh --remove -d "$domain" --ecc || true
+      rm -rf "/root/.acme.sh/${domain}_ecc"
+    fi
+  fi
+  echo "[成功] 已清理完成！"
+
+  read -rp "是否顺便删除本安装脚本？[Y/n]: " yes || yes=n
+  if [[ -z $yes || $yes == [yY] ]]; then
+    rm -f -- "$0"
+    echo "[成功] 脚本已自毁。再见！"
+  fi
+  exit 10   # 通知主菜单直接退出
 }
 
 menu() {
@@ -328,7 +367,9 @@ while true; do
   [[ $choice == 0 ]] && break
   set +e
   (set -e; run_choice "$choice")
+  rc=$?
   set -e
+  [[ $rc -eq 10 ]] && break
   echo
   read -rp "按回车返回菜单..." _ || break
 done
